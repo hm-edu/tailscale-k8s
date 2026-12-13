@@ -1,0 +1,209 @@
+name: build
+
+# Builds the patched operator for upstream's stable releases and publishes it
+# as ghcr.io/<owner>/<repo>:<upstream tag>.
+#
+#   schedule           builds stable releases that have no image yet
+#   push to main       rebuilds the newest releases (the patch or build changed)
+#   pull request       builds the newest release without publishing
+#   manual run         (re)builds the given tag, or the newest releases
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  push:
+    branches: [main]
+    paths:
+      - patches/**
+      - Dockerfile
+      - .github/workflows/build.yml
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Upstream tag to (re)build, e.g. v1.106.5. Empty: the newest stable releases."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: tailscale/tailscale
+  # Oldest upstream release to build. Must be an existing upstream tag.
+  MIN_VERSION: v1.106.5
+  # How many of the newest stable releases to keep built.
+  KEEP: "3"
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    permissions:
+      packages: read
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+      image: ${{ steps.pick.outputs.image }}
+    steps:
+      - uses: docker/login-action@v4
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: pick
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+
+          if [ -n "${REQUESTED:-}" ]; then
+            if ! [[ "$REQUESTED" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::'$REQUESTED' is not an upstream release tag (expected e.g. v1.106.5)"
+              exit 1
+            fi
+            versions="$REQUESTED"
+          else
+            # Stable upstream releases have an even minor version.
+            versions=$(git ls-remote --tags --refs "https://github.com/${UPSTREAM}" 'v1.*' \
+              | sed 's#.*refs/tags/##' \
+              | grep -Ex 'v1\.[0-9]*[02468]\.[0-9]+' \
+              | sort -V \
+              | sed -n "/^${MIN_VERSION}\$/,\$p" \
+              | tail -n "$KEEP")
+            if [ -z "$versions" ]; then
+              echo "::error::found no upstream stable release from ${MIN_VERSION} on"
+              exit 1
+            fi
+          fi
+
+          case "$GITHUB_EVENT_NAME" in
+            schedule)
+              todo=""
+              for v in $versions; do
+                if docker manifest inspect "${image}:${v}" >/dev/null 2>&1; then
+                  echo "${v}: already published"
+                else
+                  todo="${todo}${v}"$'\n'
+                fi
+              done
+              versions="$todo"
+              ;;
+            pull_request)
+              versions=$(printf '%s\n' "$versions" | tail -n 1)
+              ;;
+          esac
+
+          matrix=$(printf '%s\n' "$versions" | jq -Rnc '[inputs | select(length > 0)]')
+          echo "to build: ${matrix}"
+          echo "matrix=${matrix}" >> "$GITHUB_OUTPUT"
+          echo "image=${image}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: versions
+    if: needs.versions.outputs.matrix != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(needs.versions.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Look up upstream's base image for this release
+        id: base
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          base=$(curl -fsSL "https://raw.githubusercontent.com/${UPSTREAM}/${VERSION}/build_docker.sh" \
+            | sed -n 's/^DEFAULT_BASE="\(.*\)"$/\1/p')
+          if [ -z "$base" ]; then
+            echo "::error::could not find DEFAULT_BASE in upstream's build_docker.sh at ${VERSION}"
+            exit 1
+          fi
+          echo "base image: ${base}"
+          echo "image=${base}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The Dockerfile applies the patches, runs the patched package's tests
+      # and builds; a patch that no longer applies or passes fails here.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          build-args: |
+            TS_VERSION=${{ matrix.version }}
+            BASE_IMAGE=${{ steps.base.outputs.image }}
+          tags: ${{ needs.versions.outputs.image }}:${{ matrix.version }}
+          labels: |
+            org.opencontainers.image.title=Tailscale Kubernetes operator (patched, unofficial)
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ matrix.version }}
+          cache-from: type=gha,scope=${{ matrix.version }}
+          cache-to: type=gha,scope=${{ matrix.version }},mode=max
+
+  # One check name for branch protection, whichever versions were built.
+  # Renovate's automerge waits for it.
+  ci:
+    needs: [versions, build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+
+  # A scheduled run that fails usually means a new upstream release that the
+  # patch does not apply to (or no longer passes its tests on). Nobody is
+  # watching scheduled runs, so say it in an issue.
+  report:
+    needs: [versions, build]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSIONS: ${{ needs.versions.outputs.matrix }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Scheduled build failed"
+          body="The scheduled build failed for ${VERSIONS:-an unknown version}: ${RUN_URL}"$'\n\n'"No image was published for the failed versions. If the patch no longer applies, rebase it onto the new upstream release (see README)."
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"${title}\"" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
+
+  # GitHub disables scheduled workflows in repositories without activity for
+  # 60 days. Re-enabling the workflow resets that timer.
+  keepalive:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh api --method PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/enable"

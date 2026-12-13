@@ -1,0 +1,50 @@
+# The certificate the API server proxy serves, kept renewed by cert-manager.
+# It must end up in the operator's namespace, in the Secret that
+# TS_APISERVER_PROXY_TLS_SECRET names.
+#
+# Any cert-manager issuer works. This example uses an ACME CA that requires
+# External Account Binding. The name on the certificate does not have to
+# resolve to the proxy: kubectl dials the tailnet IP and sets tls-server-name.
+# That is what makes HTTP-01 possible here: point the name at an ingress the
+# CA can reach and let cert-manager answer the challenge there.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: acme-eab
+  namespace: tailscale
+stringData:
+  secret: "<EAB HMAC key>" # better: create this Secret out of band
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: apiserver-proxy
+  namespace: tailscale
+spec:
+  acme:
+    server: https://acme.example.org/directory
+    email: admin@example.org
+    privateKeySecretRef:
+      name: apiserver-proxy-acme-account
+    externalAccountBinding:
+      keyID: "<EAB key ID>"
+      keySecretRef:
+        name: acme-eab
+        key: secret
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: "<your ingress class>"
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: apiserver-proxy
+  namespace: tailscale
+spec:
+  secretName: apiserver-proxy-tls
+  dnsNames:
+    - k8s.example.org
+  issuerRef:
+    kind: Issuer
+    name: apiserver-proxy

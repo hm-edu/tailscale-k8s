@@ -1,0 +1,36 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>hm-edu/renovate-config:container"],
+  "flux": {
+    "description": "The example HelmRelease under deploy/",
+    "managerFilePatterns": ["/^deploy/.+\\.ya?ml$/"]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Upstream Tailscale release the Dockerfile builds by default",
+      "managerFilePatterns": ["/^Dockerfile$/"],
+      "matchStrings": ["ARG TS_VERSION=(?<currentValue>v\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "tailscale/tailscale",
+      "datasourceTemplate": "github-tags"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Only stable upstream releases: those have an even minor version",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["tailscale/tailscale"],
+      "allowedVersions": "/^v1\\.\\d*[02468]\\.\\d+$/"
+    },
+    {
+      "description": "One PR per upstream release (Dockerfile default and example chart version). Its build is the check that the patch still applies and passes its tests on that release. The images themselves do not wait for this PR: the scheduled workflow builds every new stable release.",
+      "matchPackageNames": ["tailscale/tailscale", "tailscale-operator"],
+      "groupName": "tailscale upstream"
+    },
+    {
+      "description": "The final base image follows the upstream release: the workflow reads it from upstream's build script. The Dockerfile default is only for local builds.",
+      "matchPackageNames": ["tailscale/alpine-base"],
+      "enabled": false
+    }
+  ]
+}
