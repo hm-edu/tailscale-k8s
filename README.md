@@ -106,17 +106,32 @@ releases and, for each one without an image, applies the patch, runs the
 patched package's tests and publishes the image. Nothing has to be committed
 here for a new upstream release.
 
-When a release cannot be built, because the patch no longer applies or its
-tests fail, no image is published and the workflow opens an issue. To fix it:
+If upstream changed the code around the patch, the build merges the patch
+from the release it was made for, and nobody has to do anything. If upstream
+changed the same lines, or the patch's tests fail, no image is published and
+the workflow opens an issue. To fix it:
 
 ```sh
-git clone --branch <new tag> https://github.com/tailscale/tailscale && cd tailscale
-git apply --3way ../patches/0001-*.patch      # resolve conflicts
-./tool/go test ./k8s-operator/api-proxy/
-git add -N k8s-operator/api-proxy/ && git diff > ../patches/0001-api-proxy-serve-certificate-from-tls-secret.patch
+hack/patch.sh checkout <new tag>   # upstream with the patch in ./upstream; resolve the conflicts there
+hack/patch.sh test
+hack/patch.sh save                 # writes the patch back to patches/
 ```
 
 Pushing the changed patch to `main` rebuilds the newest releases.
+[AGENTS.md](AGENTS.md) has the full procedure and the background a change
+has to respect.
+
+### Letting Copilot fix a failed build
+
+The issue the workflow opens is written as a task for a coding agent, and
+[AGENTS.md](AGENTS.md) tells the agent how to rebase the patch. So GitHub
+Copilot can propose the fix: assign the issue to Copilot.
+
+Copilot then opens a draft pull request and a person finishes it:
+approve the workflow run on the pull request (GitHub does not run workflows
+on Copilot's pull requests by itself), review the change, and merge. The
+patch decides which certificate protects access to the cluster API, so it
+should not be merged unread.
 
 [Renovate](renovate.json) keeps the repository itself current, on top of the
 [hm-edu presets](https://github.com/hm-edu/renovate-config). For each new

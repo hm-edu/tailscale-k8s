@@ -15,6 +15,7 @@ on:
     branches: [main]
     paths:
       - patches/**
+      - hack/**
       - Dockerfile
       - .github/workflows/build.yml
   pull_request:
@@ -183,18 +184,34 @@ jobs:
     steps:
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
           VERSIONS: ${{ needs.versions.outputs.matrix }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           title="Scheduled build failed"
-          body="The scheduled build failed for ${VERSIONS:-an unknown version}: ${RUN_URL}"$'\n\n'"No image was published for the failed versions. If the patch no longer applies, rebase it onto the new upstream release (see README)."
+
+          # One open issue at a time; later failures only add a comment.
           existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"${title}\"" --json number --jq '.[0].number // empty')
           if [ -n "$existing" ]; then
-            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
-          else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" \
+              --body "The scheduled build failed again, for ${VERSIONS:-an unknown version}: ${RUN_URL}"
+            exit 0
           fi
+
+          # Written so that it also works as the task for a coding agent that
+          # the issue is assigned to.
+          body=$(cat <<EOF
+          The scheduled build of ${VERSIONS:-an unknown version} failed: ${RUN_URL}
+
+          No image was published for the releases that failed, so clusters cannot move to them yet.
+
+          The usual cause is a new upstream release that the patch in \`patches/\` conflicts with, or on which its tests no longer pass.
+
+          To fix it, follow **When a build fails** in [AGENTS.md](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${BASE_BRANCH}/AGENTS.md): find out from the log of the run above whether the patch is the cause, rebase it with \`hack/patch.sh\`, and open a pull request that closes this issue. If the patch is not the cause, do not change it; say here what failed instead.
+          EOF
+          )
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
 
   # GitHub disables scheduled workflows in repositories without activity for
   # 60 days. Re-enabling the workflow resets that timer.

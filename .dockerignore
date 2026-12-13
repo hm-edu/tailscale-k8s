@@ -1,0 +1,4 @@
+# The build needs only the patch and the script that applies it.
+*
+!patches
+!hack
