@@ -31,7 +31,7 @@ spec:
   values:
     operatorConfig:
       image:
-        repository: ghcr.io/OWNER/REPO # patched image; leave the tag unset
+        repository: ghcr.io/hm-edu/tailscale-k8s # patched image; leave the tag unset
       extraEnv:
         - name: TS_APISERVER_PROXY_TLS_SECRET # patched image
           value: apiserver-proxy-tls

@@ -61,7 +61,7 @@ resources still use Tailscale's certificates.
    ```yaml
    operatorConfig:
      image:
-       repository: ghcr.io/OWNER/REPO   # leave the tag unset
+       repository: ghcr.io/hm-edu/tailscale-k8s   # leave the tag unset
      extraEnv:
        - name: TS_APISERVER_PROXY_TLS_SECRET
          value: apiserver-proxy-tls
@@ -95,7 +95,7 @@ resources still use Tailscale's certificates.
 
 ## Images and updates
 
-Images are published as `ghcr.io/OWNER/REPO:<upstream tag>`, for
+Images are published as `ghcr.io/hm-edu/tailscale-k8s:<upstream tag>`, for
 `linux/amd64` and `linux/arm64`, with the same tag as the upstream release
 they are built from (for example `v1.106.5`). That is also the Helm chart's `appVersion`,
 which the chart uses as the default image tag, so **the chart version selects
