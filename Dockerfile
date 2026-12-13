@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
 # Builds the Tailscale Kubernetes operator from an upstream release tag with
 # the patches in patches/ applied. Everything else (toolchain, build tags,
@@ -11,7 +11,7 @@
 # The workflow reads it from the upstream tag; this default is for local builds.
 ARG BASE_IMAGE=tailscale/alpine-base:3.24
 
-FROM --platform=$BUILDPLATFORM debian:stable-slim AS build
+FROM --platform=$BUILDPLATFORM debian:stable-slim@sha256:a64d9dbf633e2a2503afac76be521dc25d9b5765150b30d31a3914d4ae969cab AS build
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git \
  && rm -rf /var/lib/apt/lists/*
