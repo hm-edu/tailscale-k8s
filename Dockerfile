@@ -22,8 +22,11 @@ ARG TS_VERSION=v1.106.5
 WORKDIR /src
 RUN git clone --quiet --depth 1 --branch "$TS_VERSION" https://github.com/tailscale/tailscale.git .
 
-COPY patches/ /patches/
-RUN git apply --verbose /patches/*.patch
+# If upstream changed the lines around the patch, it is merged from the release
+# it was made for. Changes to the same lines are a conflict and fail the build.
+COPY hack/patch.sh /work/hack/patch.sh
+COPY patches/ /work/patches/
+RUN /work/hack/patch.sh apply /src
 
 # ./tool/go is upstream's wrapper: it downloads the exact Go toolchain that
 # this upstream release is built with.
