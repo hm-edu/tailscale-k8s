@@ -24,7 +24,7 @@ spec:
       # to its appVersion (this version with a leading "v"), and the patched
       # image is published under the same tag. Before raising this, check
       # that the tag exists.
-      version: 1.106.5
+      version: 1.106.6
       sourceRef:
         kind: HelmRepository
         name: tailscale
