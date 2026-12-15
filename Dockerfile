@@ -18,7 +18,7 @@ RUN apt-get update \
 
 # Upstream release tag to build. Renovate keeps this default on the newest
 # stable release; the workflow passes the tag it is building.
-ARG TS_VERSION=v1.106.5
+ARG TS_VERSION=v1.106.6
 WORKDIR /src
 RUN git clone --quiet --depth 1 --branch "$TS_VERSION" https://github.com/tailscale/tailscale.git .
 
