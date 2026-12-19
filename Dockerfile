@@ -11,7 +11,7 @@
 # The workflow reads it from the upstream tag; this default is for local builds.
 ARG BASE_IMAGE=tailscale/alpine-base:3.24
 
-FROM --platform=$BUILDPLATFORM debian:stable-slim@sha256:a64d9dbf633e2a2503afac76be521dc25d9b5765150b30d31a3914d4ae969cab AS build
+FROM --platform=$BUILDPLATFORM debian:stable-slim@sha256:cca278b81870b7181a348383880667206bd348c46de2d4aca3db9eb0ca94f873 AS build
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git \
  && rm -rf /var/lib/apt/lists/*
